@@ -73,3 +73,7 @@ Written in [Blood](https://blood-lang.org) 0.0.28 and tested on an Apple Silicon
 - It copies and reads the whole folder for every kill, so point it at something small.
 - It does not test two copies of a command running at once.
 - If rasputin itself is killed with `kill -9`, the command it was running may finish in its copy. The next run removes the leftovers.
+
+## License
+
+[MIT](LICENSE)
