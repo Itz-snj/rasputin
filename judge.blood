@@ -1,0 +1,115 @@
+/// Decides what a kill left behind, by comparing the folder with how it looked before the
+/// command ran and how it looks after a clean run.
+namespace rasputin
+
+/// How a file was damaged.
+@derive(std.Eq, Copy)
+pub enum Kind { Empty, Cut, Missing, Mixed, Check }
+
+/// One damaged file.
+@derive(std.Eq)
+pub struct Harm { path: str, kind: Kind }
+
+/// The two states a file is allowed to be in, plus the paths whose content differs from one
+/// clean run to the next.
+pub struct Truth {
+    before: Map<str, Item>,
+    after: Map<str, Item>,
+    unstable: Set<str>,
+    changed: Vec<str>,
+}
+
+/// What a kill left behind.
+pub struct Verdict {
+    harms: Vec<Harm>,
+    /// Changed paths that already hold their new content.
+    done: u64,
+    /// Changed paths that still hold their old content.
+    waiting: u64,
+    /// Files that exist neither before nor after a clean run.
+    extra: Vec<str>,
+}
+
+/// Compares two clean runs with the starting folder.
+pub fn learn(move before: Map<str, Item>, move after: Map<str, Item>, second: Map<str, Item>) -> Truth {
+    let changed: Vec<str> = []
+    let unstable = Set.new<str>()
+    for p in after.keys_view() {
+        if before.lookup(p) != after.lookup(p) { changed.push(p.clone()) }
+        if second.lookup(p) != after.lookup(p) { unstable.insert(p.clone()) }
+    }
+    for p in before.keys_view() {
+        if !after.contains(p) { changed.push(p.clone()) }
+    }
+    for p in second.keys_view() {
+        if !after.contains(p) { unstable.insert(p.clone()) }
+    }
+    changed.sort()
+    Truth { before, after, unstable, changed }
+}
+
+priv fn length(i: Option<Item>) -> u64 {
+    match i { .Some(.File { len, .. }) => len, _ => 0 }
+}
+
+/// Judges `now`. `is_start(path)` says whether the file is the first part of a good version.
+pub fn judge(t: Truth, now: Map<str, Item>, is_start: |str| -> bool fails E) -> Verdict fails E {
+    let v = Verdict { harms: [], done: 0, waiting: 0, extra: [] }
+    for p in t.changed {
+        let was = t.before.lookup(p)
+        let will = t.after.lookup(p)
+        let is = now.lookup(p)
+        if is == was { v.waiting += 1; continue }
+        if is == will { v.done += 1; continue }
+        let empty = is.is_some() && length(is) == 0 && length(will) > 0
+        if is.is_none() { v.harms.push(Harm { path: p.clone(), kind: .Missing }) }
+        else if empty { v.harms.push(Harm { path: p.clone(), kind: .Empty }) }
+        else if t.unstable.contains(p) { v.done += 1 }
+        else if is_start(p)? { v.harms.push(Harm { path: p.clone(), kind: .Cut }) }
+        else { v.harms.push(Harm { path: p.clone(), kind: .Mixed }) }
+    }
+    for p in t.before.keys_view() {
+        // The command should have left these alone.
+        if t.before.lookup(p) != t.after.lookup(p) { continue }
+        let is = now.lookup(p)
+        if is == t.before.lookup(p) { continue }
+        if is.is_none() { v.harms.push(Harm { path: p.clone(), kind: .Missing }) }
+        else if length(is) == 0 { v.harms.push(Harm { path: p.clone(), kind: .Empty }) }
+        else if is_start(p)? { v.harms.push(Harm { path: p.clone(), kind: .Cut }) }
+        else { v.harms.push(Harm { path: p.clone(), kind: .Mixed }) }
+    }
+    for p in now.keys_view() {
+        if !t.before.contains(p) && !t.after.contains(p) && !t.unstable.contains(p) { v.extra.push(p.clone()) }
+    }
+    v.extra.sort()
+    v
+}
+
+/// Some files are new and some are old.
+pub fn half_done(v: Verdict) -> bool { v.done > 0 && v.waiting > 0 }
+
+/// One mark for the timeline.
+pub fn mark(v: Verdict) -> str {
+    if !v.harms.is_empty() { "x" }
+    else if half_done(v) { "~" }
+    else if v.waiting > 0 { "." }
+    else { "o" }
+}
+
+/// Plain words for a kind of damage.
+pub fn words(k: Kind) -> str {
+    match k {
+        .Empty => "left empty",
+        .Cut => "cut short",
+        .Missing => "missing",
+        .Mixed => "neither the old nor the new version",
+        .Check => "failed",
+    }
+}
+
+/// A short text that is equal for equal outcomes.
+pub fn fingerprint(v: Verdict) -> str {
+    let s = "${v.done}/${v.waiting}/${v.extra.len()}"
+    for h in v.harms { s.push("|${h.path}:${words(h.kind)}") }
+    s
+}

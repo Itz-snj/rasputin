@@ -1,0 +1,49 @@
+/// Reads a folder into a map of what every path holds.
+namespace rasputin
+
+/// What one path holds.
+@derive(std.Eq)
+pub enum Item {
+    Dir,
+    Link { to: str },
+    File { len: u64, hash: str },
+    Other,
+}
+
+/// The inode of every regular file in `paths`. A file that is safely replaced gets a new one,
+/// while a file that is rewritten in place keeps its own.
+pub fn inodes(root: str, paths: [str]) -> Map<str, u64> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out = Map.new<str, u64>()
+    for p in paths {
+        if !std.sys.Fs.exists("$root/$p")? { continue }
+        let s = std.sys.Fs.lstat("$root/$p")?
+        if s.kind is .File { out.insert(p.clone(), s.inode) }
+    }
+    out
+}
+
+/// Everything under `root`, by path relative to it.
+pub fn read_folder(root: str) -> Map<str, Item> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out = Map.new<str, Item>()
+    let todo: Vec<str> = [""]
+    while !todo.is_empty() {
+        let dir = todo.pop() ?? ""
+        for e in std.sys.Fs.list("$root/$dir")? {
+            let rel = if dir.is_empty() { e.name.clone() } else { "$dir/${e.name}" }
+            let full = "$root/$rel"
+            let item = match e.kind {
+                .Dir => { todo.push(rel.clone()); Item.Dir },
+                .Symlink => Item.Link { to: std.sys.Fs.read_link(full)? },
+                .File => {
+                    let bytes = std.sys.Fs.read(full)?
+                    let h = std.hash.Blake3.new()
+                    h.update(bytes)
+                    Item.File { len: bytes.len(), hash: std.enc.hex_str(h.finish()) }
+                },
+                .Other => Item.Other,
+            }
+            out.insert(rel, item)
+        }
+    }
+    out
+}

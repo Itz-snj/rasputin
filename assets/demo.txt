@@ -1,0 +1,13 @@
+$ rasputin -- python3 save.py
+  A clean run takes 107 ms and changes 1 file.
+  Killing it 40 times, in throwaway copies.
+
+  ..........x.xxxxxx.xxxxxxxxxxxxxxxxxxxxo
+  . untouched   ~ half done   x broken   o finished      (earliest kill first)
+
+  BROKEN  settings.json: cut short, in 26 of 40 kills (58 to 106 ms in)
+          Running it again does not repair it.
+  BROKEN  settings.json: left empty, in 1 of 40 kills (53 ms in)
+          Running it again does not repair it.
+  The first recovery error was:
+          json.decoder.JSONDecodeError: Expecting ',' delimiter: line 1 column 385235 (char 385234)

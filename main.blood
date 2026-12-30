@@ -1,0 +1,131 @@
+/// The command line.
+namespace rasputin
+
+const USAGE: str = "rasputin: kill your command at the worst moments, and see what it leaves behind
+
+  rasputin [options] -- COMMAND
+
+  --in FOLDER      the folder the command works in (default: here)
+  --kills N        how many times to kill it (default: 40)
+  --recover CMD    how to recover after a kill (default: run COMMAND again)
+  --check CMD      decide with this command, instead of comparing files
+
+Your files are safe: every run happens in a copy of the folder. But the command really
+runs, many times. Anything it does outside that folder, such as absolute paths, network
+calls or databases, is real.
+
+Exit code: 0 it survived, 1 something broke, 2 the test could not run.
+"
+
+priv fn say(line: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("$line\n")?
+}
+
+/// Reads the arguments, or explains what is wrong with them.
+pub fn parse(args: [str]) -> Options fails { Stopped } {
+    let o = Options { dir: ".", kills: 40, recover: "", check: "", command: [] }
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--" {
+            for j in i + 1..args.len() { o.command.push(args[j].clone()) }
+            break
+        }
+        if a != "--in" && a != "--kills" && a != "--recover" && a != "--check" {
+            fail Stopped { why: "unknown option '$a'. Put your command after --" }
+        }
+        if i + 1 >= args.len() || args[i + 1] == "--" { fail Stopped { why: "$a needs a value" } }
+        let value = args[i + 1].clone()
+        if a == "--in" { o.dir = value }
+        else if a == "--recover" { o.recover = value }
+        else if a == "--check" { o.check = value }
+        else {
+            o.kills = std.num.parse_u64(value) ?? 0
+            if o.kills == 0 || o.kills > 10000 { fail Stopped { why: "--kills needs a number from 1 to 10000" } }
+        }
+        i += 2
+    }
+    if o.command.is_empty() { fail Stopped { why: "no command given. Try: rasputin -- ./your-script" } }
+    o
+}
+
+priv fn span(f: Finding) -> str {
+    let a = f.first / MS
+    let z = f.last / MS
+    if a == z { "$a ms" } else { "$a to $z ms" }
+}
+
+/// Prints the findings. Returns whether the command survived.
+pub fn explain(r: Report, o: Options) -> bool needs { std.sys.Stdio } fails { std.sys.IoError } {
+    say("${r.timeline}\n  . untouched   ~ half done   x broken   o finished      (earliest kill first)\n")?
+    let custom = !o.recover.is_empty()
+    let how = if custom { "Your --recover command" } else { "Running it again" }
+    let survived = true
+    let shown: u64 = 0
+    for f in r.findings {
+        // With --recover, damage that recovery repairs is what the user signed up for.
+        if !(custom && f.healed) { survived = false }
+        shown += 1
+        if shown > 8 { continue }
+        let word = if custom && f.healed { "RECOVERED" } else { "BROKEN" }
+        say("  $word  ${f.harm.path}: ${words(f.harm.kind)}, in ${f.count} of ${r.kills} kills (${span(f)} in)")?
+        say(if f.healed { "          $how repairs it." } else { "          $how does not repair it." })?
+    }
+    if shown > 8 { say("  ...and ${shown - 8} more.")? }
+    if r.half > 0 {
+        if !r.half_healed { survived = false }
+        say("  HALF DONE  ${r.half} of ${r.kills} kills left some files new and others old.")?
+        say(if r.half_healed { "          $how finishes the job." } else { "          $how does not finish the job." })?
+    }
+    if r.stuck > 0 {
+        survived = false
+        say("  STUCK  ${r.stuck} of ${r.kills} kills broke no file, but left something behind that gets in the way.")?
+        say("          $how fails after that.")?
+    }
+    if !r.said.is_empty() {
+        // Python puts the message last, most tools put it first.
+        let lines = r.said.split("\n")
+        let pick = if lines[0].starts_with("Traceback") { lines.len() - 1 } else { 0 }
+        say("  The first recovery error was:\n          ${lines[pick]}")?
+    }
+    if !r.leftovers.is_empty() {
+        let more = if r.leftovers.len() > 1 { " and ${r.leftovers.len() - 1} more" } else { "" }
+        say("  Note: some kills leave extra files behind, like ${r.leftovers[0]}$more.")?
+    }
+    if !r.at_risk.is_empty() {
+        let more = if r.at_risk.len() > 1 { " and ${r.at_risk.len() - 1} more" } else { "" }
+        say("  AT RISK  ${r.at_risk[0]}$more: rewritten in place. No kill landed inside the write, but one could.")?
+        say("          Safer: write a temporary file, then rename it over the old one.")?
+        say("          If the program keeps its own journal, as SQLite does, test it with --check instead.")?
+    } else if survived { say("  Survived ${r.kills} kills. Good evidence, but not proof.")? }
+    survived
+}
+
+priv fn session(o: Options, home: str, temp: str) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, Stopped } {
+    if o.dir == "/" || (o.dir == home && !home.is_empty()) { fail Stopped { why: "that folder is too big to copy. Point --in at a project folder" } }
+    let work = "$temp/rasputin-${std.sys.Process.pid()}"
+    std.sys.Fs.make_dir_all(work)?
+    defer discard(work)
+    if explain(investigate(o, work)?, o)? { 0 } else { 1 }
+}
+
+/// Removes our own working folder. It is only ever one that `session` just created.
+priv fn discard(work: str) needs { std.sys.Fs, std.sys.Stdio } {
+    try { std.sys.Fs.remove_tree(work)? } catch { _ => std.sys.Stdio.eprintln("rasputin: could not remove $work") }
+}
+
+/// The program entry.
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    try {
+        let args = std.os.args()
+        if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
+            std.sys.Stdio.write_out(USAGE)?
+            return 0
+        }
+        let o = parse(args)?
+        session(o, std.sys.Env.var("HOME") ?? "", std.sys.Env.var("TMPDIR") ?? "/tmp")?
+    } catch {
+        Stopped { why } => { std.sys.Stdio.eprintln("rasputin: $why"); 2 },
+        std.sys.IoError { kind, path } => { std.sys.Stdio.eprintln("rasputin: ${std.sys.IoError { kind, path }}"); 2 },
+    }
+}

@@ -1,0 +1,55 @@
+/// Chooses when to kill. The first kills are spread evenly over the run. After that, most of
+/// them go where the folder looked different on each side, so they close in on the short
+/// moments when files are being written.
+namespace rasputin
+
+/// One finished kill: when it landed, and a fingerprint of what it left behind.
+pub struct Sample { at: u64, state: str }
+
+const SPREAD: u64 = 10
+/// Kills land up to a millisecond late, so closer gaps than this are not worth splitting.
+const FINEST: u64 = 200000
+const NUDGE: u64 = 500000
+
+/// Adds `s` to `samples`, keeping them ordered by time.
+pub fn record(mut samples: Vec<Sample>, move s: Sample) {
+    let i = samples.len()
+    samples.push(s)
+    while i > 0 && samples[i - 1].at > samples[i].at {
+        samples.swap(i - 1, i)
+        i -= 1
+    }
+}
+
+/// When kill number `n` should land, for a command that takes `total` nanoseconds.
+/// `before` and `after` are the fingerprints of an untouched and a finished folder.
+pub fn next_kill(samples: [Sample], n: u64, total: u64, before: str, after: str) -> u64 {
+    if n < SPREAD { return (n + 1) * total / (SPREAD + 1) }
+    let widest: u64 = 0
+    let widest_mid = total / 2
+    let turn: u64 = 0
+    let turn_mid: u64 = 0
+    let turns: Vec<u64> = []
+    let prev_at: u64 = 0
+    let prev_state = before.clone()
+    for i in 0..samples.len() + 1 {
+        let last = i == samples.len()
+        let at = if last { std.num.max(total, prev_at) } else { samples[i].at }
+        let state = if last { after.clone() } else { samples[i].state.clone() }
+        let gap = at - prev_at
+        let mid = prev_at + gap / 2
+        if gap > widest { widest = gap; widest_mid = mid }
+        if state != prev_state {
+            turns.push(mid)
+            if gap > turn { turn = gap; turn_mid = mid }
+        }
+        prev_at = at
+        prev_state = state
+    }
+    if n % 4 == 3 || turns.is_empty() { return widest_mid }
+    if turn > FINEST { return turn_mid }
+    // Every change is pinned down. Start-up time varies, so keep hitting the same spots.
+    let spot = turns[n % turns.len()]
+    let shift = (n / 4 % 5) * NUDGE
+    if spot + shift > 2 * NUDGE { spot + shift - 2 * NUDGE } else { spot }
+}

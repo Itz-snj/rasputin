@@ -1,0 +1,6 @@
+Package {
+    name: "rasputin"
+    version: "0.1.0"
+    entry: "rasputin.main"
+    caps: [.Env, .Fs, .Process, .Stdio, .Clock]
+}

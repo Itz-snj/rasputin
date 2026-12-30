@@ -1,0 +1,90 @@
+namespace rasputin
+
+/// Pretends to be a command that breaks a file from `open` to `close`, and counts the kills
+/// that land in between.
+priv fn hits(open: u64, close: u64, total: u64, kills: u64) -> u64 {
+    let samples: Vec<Sample> = []
+    let n: u64 = 0
+    for k in 0..kills {
+        let at = next_kill(samples, k, total, "old", "new")
+        let state = if at < open { "old" } else if at < close { n += 1; "broken" } else { "new" }
+        record(mut samples, Sample { at, state })
+    }
+    n
+}
+
+test "finds a window that evenly spread kills would miss" {
+    // The file is broken for 1 ms of a 1000 ms run. 40 even kills are 24 ms apart.
+    for start in 1..99u64 {
+        let open = start * 10 * MS + 3 * MS
+        assert hits(open, open + MS, 1000 * MS, 40) > 0
+    }
+}
+
+test "samples stay in time order" {
+    let s: Vec<Sample> = []
+    for at in [5u64, 1, 3, 9, 2] { record(mut s, Sample { at, state: "" }) }
+    for i in 1..s.len() { assert s[i - 1].at <= s[i].at }
+}
+
+priv fn file(text: str) -> Item {
+    let h = std.hash.Blake3.new()
+    h.update(std.bytes.of_str(text))
+    Item.File { len: text.len(), hash: std.enc.hex_str(h.finish()) }
+}
+
+priv fn folder(a: str, b: str) -> Map<str, Item> {
+    let m = Map.new<str, Item>()
+    m.insert("a", file(a))
+    m.insert("b", file(b))
+    m
+}
+
+priv fn verdict(now: Map<str, Item>) -> Verdict {
+    let t = learn(folder("old", "same"), folder("brand new", "same"), folder("brand new", "same"))
+    judge(t, now, |p: str| -> bool { now.lookup(p) == Option.Some(file("brand")) })
+}
+
+test "judges each kind of damage" {
+    assert mark(verdict(folder("old", "same"))) == "."
+    assert mark(verdict(folder("brand new", "same"))) == "o"
+    assert verdict(folder("", "same")).harms[0].kind is .Empty
+    assert verdict(folder("brand", "same")).harms[0].kind is .Cut
+    assert verdict(folder("junk", "same")).harms[0].kind is .Mixed
+}
+
+test "notices damage to a file the command should not touch" {
+    let v = verdict(folder("old", "junk"))
+    assert v.harms.len() == 1
+    assert v.harms[0].path == "b"
+    let gone = folder("old", "same")
+    gone.remove("b")
+    assert verdict(gone).harms[0].kind is .Missing
+}
+
+test "a leftover file is not damage" {
+    let now = folder("old", "same")
+    now.insert("a.tmp", file("x"))
+    let v = verdict(now)
+    assert v.harms.is_empty()
+    assert v.extra == ["a.tmp"]
+}
+
+test "some files new and some old is half done" {
+    let t = learn(folder("1", "1"), folder("2", "2"), folder("2", "2"))
+    let v = judge(t, folder("2", "1"), |_p: str| -> bool { false })
+    assert v.harms.is_empty()
+    assert half_done(v)
+    assert mark(v) == "~"
+}
+
+test "reads its options" {
+    let o = parse(["--in", "x", "--kills", "7", "--", "sh", "--in"])?
+    assert o.dir == "x"
+    assert o.kills == 7
+    assert o.command == ["sh", "--in"]
+    for bad in [["--kills", "0", "--", "a"], ["--in", "--", "a", "b"], ["--nope", "1", "--", "a"]] {
+        let r = try parse(bad)
+        assert r.is_err()
+    }
+}
