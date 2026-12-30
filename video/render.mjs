@@ -43,7 +43,7 @@ const stills = process.argv.slice(2).map(Number)
 if (stills.length) {
   await shoot(0, stills.map((t, i) => [t, path.join(process.env.OUT ?? here, `still-${i}.png`)]))
 } else {
-  const frames = Array.from({ length: 31 * FPS }, (_, i) => [i / FPS, path.join(work, `${String(i).padStart(5, '0')}.png`)])
+  const frames = Array.from({ length: 33.5 * FPS }, (_, i) => [i / FPS, path.join(work, `${String(i).padStart(5, '0')}.png`)])
   const size = Math.ceil(frames.length / WORKERS)
   await Promise.all(Array.from({ length: WORKERS }, (_, w) => shoot(w, frames.slice(w * size, (w + 1) * size))))
   const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-framerate', String(FPS), '-i', path.join(work, '%05d.png'), '-c:v', 'libx264', '-crf', '15', '-preset', 'slow', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', path.join(process.env.OUT ?? here, 'rasputin.mp4')], { stdio: 'inherit' })

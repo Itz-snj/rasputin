@@ -12,7 +12,7 @@ text{font-family:Menlo,monospace}
 <script>
 // Kill times and outcomes are a recording of a real run: kills.txt
 const DATA = /*DATA*/null/**/;
-const DUR = 31, INK='#0c2530', ICE='#e3efea', DIM='#7fa3a6', RED='#ff7250', GOLD='#f0bd57';
+const DUR = 33.5, INK='#0c2530', ICE='#e3efea', DIM='#7fa3a6', RED='#ff7250', GOLD='#f0bd57';
 const TOTAL = DATA.total, KILLS = DATA.kills, OPEN = DATA.open, CLOSE = DATA.close;
 const X0=140, X1=1780, BAR=880, px = ms => X0+(X1-X0)*Math.min(1,ms/TOTAL);
 const cl=(v,a=0,b=1)=>Math.max(a,Math.min(b,v)), out=x=>1-Math.pow(1-cl(x),4), inn=x=>Math.pow(cl(x),3);
@@ -68,7 +68,7 @@ function render(t){
   h+=head(t,4.35,8.4,['Until it dies','in here.']);
   h+=head(t,8.45,17.6,['rasputin kills it','40 times to find out.']);
   h+=head(t,17.65,21.9,[`${DATA.broken} of 40 kills`,'destroyed the file.'],RED);
-  h+=head(t,21.95,26.7,['Killing git','can jam your repo.']);
+  h+=head(t,21.95,28.9,['Killing git','can jam your repo.']);
   // code
   const gap=t>4.6;
   h+=mono(t,.7,8.35,420,`with <span style="color:${GOLD}">open</span>("settings.json", "w") as f:`);
@@ -104,11 +104,11 @@ function render(t){
   h+=mono(t,18.2,21.9,372,`settings.json: cut short in ${DATA.cut} kills, left empty in ${DATA.empty}`,'s',`color:${ICE};font-size:36px`);
   h+=mono(t,18.8,21.9,428,'Running it again does not repair it.','s','font-size:36px');
   // git
-  h+=mono(t,22.5,26.7,430,`<span style="color:${DIM}">$ </span>git commit -am "save my work"`.replace(/git commit.*/,typed('git commit -am "save my work"',t,22.7,30)));
-  h+=mono(t,24.0,26.7,506,`<span style="color:${RED}">fatal: Unable to create '.git/index.lock': File exists.</span>`);
-  h+=mono(t,24.7,26.7,640,'A killed git left its lock file behind. Commits fail\nuntil you find it and delete it by hand.','s','font-size:36px');
+  h+=mono(t,22.5,28.9,430,`<span style="color:${DIM}">$ </span>git commit -am "save my work"`.replace(/git commit.*/,typed('git commit -am "save my work"',t,22.7,30)));
+  h+=mono(t,24.0,28.9,506,`<span style="color:${RED}">fatal: Unable to create '.git/index.lock': File exists.</span>`);
+  h+=mono(t,24.7,28.9,640,'A killed git left its lock file behind. Commits fail\nuntil you find it and delete it by hand.','s','font-size:36px');
   // end card
-  if(t>26.6){ const a=26.8;
+  if(t>28.8){ const a=29;
     h+=`<div style="position:absolute;left:132px;top:250px;overflow:hidden;height:330px"><div style="font:700 290px/1.05 'Bodoni 72',Didot,serif;letter-spacing:-.02em;transform:translateY(${(1-out(seg(t,a,.9)))*105}%)">rasputin</div></div>`;
     h+=mono(t,a+.7,99,610,'Famously hard to kill. Is your script?','m',`font:700 60px/1.3 'Bodoni 72',Didot,serif;word-spacing:.12em;color:${GOLD}`);
     h+=mono(t,a+1.3,99,740,`<span style="color:${DIM}">$ </span>rasputin -- ./your-script`);
