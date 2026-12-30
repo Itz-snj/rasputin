@@ -52,12 +52,40 @@ pub fn run_in(cwd: str, words: [str], limit: u64) -> std.sys.Output needs { std.
     out[0].clone()
 }
 
+/// Removes one of our own copies, even if it holds read-only folders.
+pub fn remove_copy(at: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let first = try std.sys.Fs.remove_tree(at)
+    if first.is_err() {
+        run_in("", ["chmod", "-R", "u+rwx", at.clone()], 0)?
+        std.sys.Fs.remove_tree(at)?
+    }
+}
+
+/// Whether two paths are the same folder, whatever they are called.
+priv fn same_folder(a: str, b: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let x = std.sys.Fs.lstat("$a/.")?
+    let y = std.sys.Fs.lstat("$b/.")?
+    x.inode == y.inode && x.dev == y.dev
+}
+
+/// Whether `outer` is `inner` or one of the folders above it.
+pub fn contains_folder(outer: str, inner: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let at = inner.clone()
+    while !same_folder(at, outer)? {
+        let up = "$at/.."
+        if same_folder(at, up)? { return false }
+        at = up
+    }
+    true
+}
+
 priv fn ok(o: std.sys.Output) -> bool { o.status is .Code { code } && code == 0 }
 
-/// Copies a folder. On APFS, Btrfs and XFS the copy shares its disk blocks, so it is quick.
+/// Copies what is in a folder. The `/.` matters: without it, a symlink to a folder would be
+/// copied as a link, and the command would then run on the real files. On APFS, Btrfs and XFS the copy shares its disk blocks, so it is quick.
 pub fn copy_folder(from: str, to: str) needs { std.sys.Process } fails { std.sys.IoError, Stopped } {
-    let words: Vec<str> = if std.os.target() is .MacOs { ["cp", "-cRp", from.clone(), to.clone()] }
-        else { ["cp", "-a", "--reflink=auto", from.clone(), to.clone()] }
+    let words: Vec<str> = if std.os.target() is .MacOs { ["cp", "-cRp", "$from/.", to.clone()] }
+        else { ["cp", "-a", "--reflink=auto", "$from/.", to.clone()] }
     let out = run_in("", words, 0)?
     if !ok(out) { fail Stopped { why: "could not copy the folder: ${out.stderr.trim()}" } }
 }
@@ -86,6 +114,7 @@ pub fn investigate(o: Options, work: str) -> Report needs { std.sys.Clock, std.s
     let orig = "$work/before"
     let good = "$work/after"
     let second = "$work/second"
+    std.sys.Stdio.write_out("  Running it twice without killing it, to learn what it should do.\n")?
     copy_folder(o.dir, orig)?
     let names = read_folder(orig)?.keys_view().to_vec()
     let old_nodes = Map.new<str, u64>()
@@ -102,14 +131,16 @@ pub fn investigate(o: Options, work: str) -> Report needs { std.sys.Clock, std.s
         }
     }
     let truth = learn(read_folder(orig)?, read_folder(good)?, read_folder(second)?)
-    std.sys.Fs.remove_tree(second)?
+    remove_copy(second)?
     let n = truth.changed.len()
     if n == 0 { fail Stopped { why: "the command changes nothing in ${o.dir}, so there is nothing to break" } }
     if !o.check.is_empty() && !ok(run_in(good, shell(o.check), 0)?) {
         fail Stopped { why: "the check fails even after a clean run" }
     }
+    let seconds = total * o.kills / (1000 * MS)
+    let wait = if seconds < 5 { "" } else { " This can take ${seconds} seconds or more." }
     let files = if n == 1 { "1 file" } else { "$n files" }
-    std.sys.Stdio.write_out("  A clean run takes ${total / MS} ms and changes $files.\n  Killing it ${o.kills} times, in throwaway copies.\n")?
+    std.sys.Stdio.write_out("  A clean run takes ${total / MS} ms and changes $files.\n  Killing it ${o.kills} times, in throwaway copies.$wait\n")?
     for p in truth.changed {
         if truth.unstable.contains(p) { std.sys.Stdio.write_out("  Note: $p differs on every run, so it only counts as broken if it is empty or missing.\n")? }
     }
@@ -149,7 +180,7 @@ pub fn investigate(o: Options, work: str) -> Report needs { std.sys.Clock, std.s
         }
         record(mut marks, Sample { at, state: mark(v) })
         record(mut samples, Sample { at, state: fingerprint(v) })
-        std.sys.Fs.remove_tree(copy)?
+        remove_copy(copy)?
     }
     if o.check.is_empty() {
         let new_nodes = inodes(good, truth.changed)?

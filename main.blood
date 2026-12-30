@@ -102,16 +102,33 @@ pub fn explain(r: Report, o: Options) -> bool needs { std.sys.Stdio } fails { st
 }
 
 priv fn session(o: Options, home: str, temp: str) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, Stopped } {
-    if o.dir == "/" || (o.dir == home && !home.is_empty()) { fail Stopped { why: "that folder is too big to copy. Point --in at a project folder" } }
+    if !home.is_empty() && contains_folder(o.dir, home)? {
+        fail Stopped { why: "that is your home folder, or a folder above it. Point --in at a project folder" }
+    }
+    if contains_folder(o.dir, temp)? {
+        fail Stopped { why: "that folder contains the temporary folder $temp, so it cannot be copied there" }
+    }
+    sweep(temp)?
     let work = "$temp/rasputin-${std.sys.Process.pid()}"
     std.sys.Fs.make_dir_all(work)?
     defer discard(work)
     if explain(investigate(o, work)?, o)? { 0 } else { 1 }
 }
 
-/// Removes our own working folder. It is only ever one that `session` just created.
-priv fn discard(work: str) needs { std.sys.Fs, std.sys.Stdio } {
-    try { std.sys.Fs.remove_tree(work)? } catch { _ => std.sys.Stdio.eprintln("rasputin: could not remove $work") }
+/// Removes working folders whose rasputin is gone, for example after Ctrl-C or `kill -9`.
+priv fn sweep(temp: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    for e in std.sys.Fs.list_lossless(temp)?.entries {
+        if !(e.kind is .Dir) || !e.name.starts_with("rasputin-") { continue }
+        let pid = std.num.parse_u64(e.name.replace("rasputin-", "")) ?? 0
+        if pid == 0 { continue }
+        let alive = try { std.sys.Process.kill(pid, 0)?; true } catch { std.os.Errno { code } => code != std.os.ESRCH }
+        if !alive { discard("$temp/${e.name}") }
+    }
+}
+
+/// Removes our own working folder. It is only ever one that `session` created.
+priv fn discard(work: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    try { remove_copy(work)? } catch { _ => std.sys.Stdio.eprintln("rasputin: could not remove $work") }
 }
 
 /// The program entry.

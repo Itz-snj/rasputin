@@ -1,0 +1,123 @@
+<!doctype html><meta charset="utf-8">
+<style>
+*{margin:0;box-sizing:border-box}
+body{width:1920px;height:1080px;background:#0c2530;color:#e3efea;overflow:hidden;position:relative}
+.h{position:absolute;left:140px;top:96px;width:1660px;font:700 104px/1.08 "Bodoni 72",Didot,serif;word-spacing:.14em}
+.h span{display:block;overflow:hidden;padding-bottom:18px}.h i{display:block;font-style:normal}
+.m{position:absolute;left:140px;font:500 40px/1.5 Menlo,monospace;white-space:pre}
+.s{position:absolute;left:140px;font:500 34px/1.45 Menlo,monospace;color:#7fa3a6;white-space:pre}
+svg{position:absolute;inset:0}
+text{font-family:Menlo,monospace}
+</style><body><div id="root"></div>
+<script>
+// Kill times and outcomes are a recording of a real run: kills.txt
+const DATA = /*DATA*/null/**/;
+const DUR = 31, INK='#0c2530', ICE='#e3efea', DIM='#7fa3a6', RED='#ff7250', GOLD='#f0bd57';
+const TOTAL = DATA.total, KILLS = DATA.kills, OPEN = DATA.open, CLOSE = DATA.close;
+const X0=140, X1=1780, BAR=880, px = ms => X0+(X1-X0)*Math.min(1,ms/TOTAL);
+const cl=(v,a=0,b=1)=>Math.max(a,Math.min(b,v)), out=x=>1-Math.pow(1-cl(x),4), inn=x=>Math.pow(cl(x),3);
+const seg=(t,a,d)=>cl((t-a)/d);
+const vis=(t,a,b,fi=.45,fo=.3)=>Math.min(out(seg(t,a,fi)),1-seg(t,b-fo,fo));
+const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+
+function head(t,a,b,lines,color=ICE){
+  if(t<a||t>b) return '';
+  return `<div class="h" style="color:${color}">`+lines.map((l,i)=>{
+    const y=(1-out(seg(t,a+i*.12,.7)))*110-inn(seg(t,b-.35,.35))*110;
+    return `<span><i style="transform:translateY(${y}%)">${l}</i></span>`}).join('')+'</div>';
+}
+function mono(t,a,b,top,html,cls='m',extra=''){
+  const o=vis(t,a,b); return o<=0?'':`<div class="${cls}" style="top:${top}px;opacity:${o};transform:translateY(${(1-out(seg(t,a,.5)))*18}px);${extra}">${html}</div>`;
+}
+const typed=(s,t,a,cps=34)=>esc(s.slice(0,Math.max(0,Math.floor((t-a)*cps))));
+
+// Where each mark settles: marks close together in time stack up.
+const bins={}; const order=[];
+KILLS.forEach((k,i)=>{const c=Math.round(px(k.ms)/27); bins[c]=(bins[c]||0)+1; order.push({...k,x:c*27,y:BAR-34-(bins[c]-1)*29})});
+const START=8.9; const when=i=>i<10?START+i*.27:START+3.5+(i-10)*.15;
+
+function mark(k,s,o){
+  const {x,y}=k;
+  if(k.m==='x') return `<path d="M${x-9*s} ${y-9*s}l${18*s} ${18*s}m0 ${-18*s}l${-18*s} ${18*s}" stroke="${RED}" stroke-width="5.5" stroke-linecap="round" opacity="${o}"/>`;
+  if(k.m==='o') return `<circle cx="${x}" cy="${y}" r="${9*s}" fill="none" stroke="${ICE}" stroke-width="4" opacity="${o}"/>`;
+  return `<circle cx="${x}" cy="${y}" r="${6*s}" fill="${DIM}" opacity="${o}"/>`;
+}
+function file(t){ // the file card, right side, scenes 1 and 2
+  const o=vis(t,.9,8.35); if(o<=0) return '';
+  const p1=playhead(t); let state='old settings', fill=1, col=ICE, alt=0;
+  if(t<4.2){ if(p1>=CLOSE){state='new settings'} else if(p1>=OPEN){fill=(p1-OPEN)/(CLOSE-OPEN);state='saving'} }
+  else { if(p1>=OPEN){fill=(p1-OPEN)/(CLOSE-OPEN);state='saving'} if(t>=6.2){state='cut short';col=RED} }
+  const x=1420,y=392,w=250,h=310, f=h-24;
+  const shake=t>=6.2&&t<6.5?Math.sin(t*90)*7*(1-(t-6.2)/.3):0;
+  return `<g opacity="${o}" transform="translate(${shake} 0)">
+   <path d="M${x} ${y}h${w-62}l62 62v${h-62}h${-w}z" fill="none" stroke="${col}" stroke-width="5" stroke-linejoin="round"/>
+   ${Array.from({length:8},(_,i)=>{const a=cl(fill*8-i); return a>0?`<rect x="${x+32}" y="${y+76+i*27}" width="${(i%3===2?120:186)*a}" height="11" rx="3" fill="${col}"/>`:''}).join('')}
+   <text x="${x}" y="${y+h+52}" font-size="32" fill="${ICE}">settings.json</text>
+   <text x="${x}" y="${y+h+94}" font-size="32" font-weight="${col===RED?700:400}" fill="${col===RED?RED:DIM}">${state}</text></g>`;
+}
+function playhead(t){ // in ms
+  if(t<1.5) return 0; if(t<4.2) return cl((t-1.5)/1.9)*TOTAL;
+  if(t<4.9) return 0; return Math.min(DIE,(t-4.9)/1.3*DIE);
+}
+const DIE=OPEN+(CLOSE-OPEN)*.42;
+
+function render(t){
+  let h='', g='';
+  // headlines
+  h+=head(t,.1,4.3,['This save works','every time you test it.']);
+  h+=head(t,4.35,8.4,['Until it dies','in here.']);
+  h+=head(t,8.45,17.6,['rasputin kills it','40 times to find out.']);
+  h+=head(t,17.65,21.9,[`${DATA.broken} of 40 kills`,'destroyed the file.'],RED);
+  h+=head(t,21.95,26.7,['Killing git','can jam your repo.']);
+  // code
+  const gap=t>4.6;
+  h+=mono(t,.7,8.35,420,`with <span style="color:${GOLD}">open</span>("settings.json", "w") as f:`);
+  h+=mono(t,.85,8.35,gap?556:500,`    json.<span style="color:${GOLD}">dump</span>(settings, f)`,'m',`margin-top:${0}px`);
+  if(gap){const o=vis(t,4.7,8.35);h+=`<div class="m" style="top:490px;left:236px;opacity:${o};color:${RED};font-size:34px">← the old file is already gone</div>`;}
+  // run bar
+  const bo=vis(t,.9,21.9,.7);
+  if(bo>0){
+    const w=(X1-X0)*out(seg(t,.9,.9));
+    g+=`<g opacity="${bo}"><rect x="${X0}" y="${BAR}" width="${w}" height="8" rx="4" fill="${DIM}" opacity=".55"/>`;
+    const z=vis(t,4.7,21.9,.6); if(z>0) g+=`<rect x="${px(OPEN)}" y="${BAR}" width="${(px(CLOSE)-px(OPEN))*out(seg(t,4.7,.7))}" height="8" rx="4" fill="${RED}"/>`;
+    const lab=vis(t,4.9,8.35); if(lab>0) g+=`<g opacity="${lab}" font-size="30" fill="${RED}"><text x="${px(OPEN)}" y="${BAR+56}">old file erased</text><text x="${px(CLOSE)}" y="${BAR+56}" text-anchor="end">new file complete</text></g>`;
+    const ax=t<4.7?1:t<8.4?1-seg(t,4.7,.3):seg(t,8.6,.4);
+    g+=`<g opacity="${ax}" font-size="30" fill="${DIM}"><text x="${X0}" y="${BAR+56}">start</text><text x="${X1}" y="${BAR+56}" text-anchor="end">${Math.round(TOTAL)} ms, done</text></g>`;
+    if(t<8.35&&t>1.4){ const x=px(playhead(t)), dead=t>=6.2, c=dead?RED:ICE;
+      g+=dead?`<path d="M${x-20} ${BAR-16}l40 40m0-40l-40 40" stroke="${RED}" stroke-width="11" stroke-linecap="round"/><text x="${x}" y="${BAR-44}" font-size="36" font-weight="700" text-anchor="middle" fill="${RED}">killed</text>`:`<circle cx="${x}" cy="${BAR+4}" r="15" fill="${c}"/>`; }
+    g+='</g>';
+  }
+  g+=file(t);
+  // the 40 kills
+  if(t>START-.2&&t<21.9){
+    const fade=1-seg(t,21.6,.3); let n=0;
+    order.forEach((k,i)=>{ const a=when(i); if(t<a) return; n=i+1;
+      const p=seg(t,a,.16), x=k.x;
+      if(p<1) g+=`<line x1="${x}" x2="${x}" y1="${430+(k.y-430)*inn(p)}" y2="${k.y}" stroke="${k.m==='x'?RED:ICE}" stroke-width="3" opacity="${1-p*.4}"/>`;
+      const s=1+(1-out(seg(t,a+.08,.35)))*1.3, dim=t>17.6&&k.m!=='x'?1-.75*seg(t,17.6,.4):1;
+      if(t>=a+.08) g+=mark(k,s,fade*dim); });
+    const o=vis(t,START-.1,17.6);
+    if(o>0){ const near=n>10;
+      h+=`<div class="s" style="top:372px;opacity:${o}"><span style="color:${ICE}">kill ${String(n).padStart(2)} of 40</span>   ${near?'closing in on the moments the file changes':'spread evenly over the run'}</div>`; }
+  }
+  // verdict
+  h+=mono(t,18.2,21.9,372,`settings.json: cut short in ${DATA.cut} kills, left empty in ${DATA.empty}`,'s',`color:${ICE};font-size:36px`);
+  h+=mono(t,18.8,21.9,428,'Running it again does not repair it.','s','font-size:36px');
+  // git
+  h+=mono(t,22.5,26.7,430,`<span style="color:${DIM}">$ </span>git commit -am "save my work"`.replace(/git commit.*/,typed('git commit -am "save my work"',t,22.7,30)));
+  h+=mono(t,24.0,26.7,506,`<span style="color:${RED}">fatal: Unable to create '.git/index.lock': File exists.</span>`);
+  h+=mono(t,24.7,26.7,640,'A killed git left its lock file behind. Commits fail\nuntil you find it and delete it by hand.','s','font-size:36px');
+  // end card
+  if(t>26.6){ const a=26.8;
+    h+=`<div style="position:absolute;left:132px;top:250px;overflow:hidden;height:330px"><div style="font:700 290px/1.05 'Bodoni 72',Didot,serif;letter-spacing:-.02em;transform:translateY(${(1-out(seg(t,a,.9)))*105}%)">rasputin</div></div>`;
+    h+=mono(t,a+.7,99,610,'Famously hard to kill. Is your script?','m',`font:700 60px/1.3 'Bodoni 72',Didot,serif;word-spacing:.12em;color:${GOLD}`);
+    h+=mono(t,a+1.3,99,740,`<span style="color:${DIM}">$ </span>rasputin -- ./your-script`);
+    h+=mono(t,a+1.7,99,812,'github.com/Itz-snj/rasputin','m',`color:${DIM}`);
+    const o=out(seg(t,a+.4,.6));
+    order.forEach((k,i)=>{ const p=out(seg(t,a+.5+i*.02,.4)); g+=mark({m:KILLS.slice().sort((p,q)=>p.ms-q.ms)[i].m,x:152+i*41.6,y:950},p,p*.9) });
+  }
+  document.getElementById('root').innerHTML=h+`<svg width="1920" height="1080">${g}</svg>`;
+}
+window.render=render; window.DUR=DUR;
+if(!location.hash){const s=performance.now();(function f(){render(((performance.now()-s)/1000)%DUR);requestAnimationFrame(f)})()} else render(0);
+</script>

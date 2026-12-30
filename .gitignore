@@ -1,3 +1,5 @@
 /rasputin
 *.bin
 .DS_Store
+/video/*.mp4
+/video/*.png
